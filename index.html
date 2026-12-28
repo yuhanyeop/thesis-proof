@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' data: blob: https://cdn.jsdelivr.net https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' blob: data:; form-action 'none'; base-uri 'self'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>논문 교정실</title>
+<meta name="claude:search" content="논문 원본과 수정본(한글 HWP, HWPX, 워드, PDF)을 넣으면 주석, 표, 제목과 번호, 빠진 내용, 그림이 달라진 곳을 찾아 나란히 보여 준다. 고칠 곳 목록을 저장한다. 맞춤법, 인용과 참고문헌도 점검한다. 변경추적 워드 파일과 교정 대장을 내려받는다. Korean academic proofreading, thesis proof checker, document compare.">
+<meta name="description" content="논문 원본과 수정본을 넣으면 주석, 표, 제목, 빠진 내용, 그림이 달라진 곳을 찾아 드립니다. 설치와 가입 없이 바로 씁니다.">
+<meta property="og:title" content="논문 교정실"><meta property="og:type" content="website">
+<meta property="og:description" content="원본과 수정본을 넣으면 달라진 곳을 찾아 드립니다.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="easy"></div>
+<div id="detail">
+<p class="back"><button id="btnEasy">← 쉬운 화면으로 돌아가기</button></p>
+<header>
+  <h1>논문 교정실</h1>
+  <div class="slots">
+    <label class="slot" id="slotA"><input type="file" id="fileA" accept=".hwp,.hwpx,.docx,.pdf,.txt"><b>원본</b><span id="nameA">파일을 고르거나 끌어 놓으세요</span></label>
+    <label class="slot" id="slotB"><input type="file" id="fileB" accept=".hwp,.hwpx,.docx,.pdf,.txt"><b>수정본</b><span id="nameB">파일을 고르거나 끌어 놓으세요</span></label>
+  </div>
+  <div class="tools">
+    <button id="btnSet">교정 기준</button>
+    <button id="btnOut" class="solid">내려받기</button>
+  </div>
+</header>
+<p id="notice" role="status"></p>
+<nav id="views" role="tablist" aria-label="보기">
+  <button role="tab" data-v="red">교정 <i id="nRed"></i></button>
+  <button role="tab" data-v="blue">원본 대조 <i id="nBlue"></i></button>
+  <button role="tab" data-v="side">나란히</button>
+  <button role="tab" data-v="map">표, 그림 배치</button>
+  <button role="tab" data-v="done">고친 글</button>
+</nav>
+<main>
+  <section id="sheet" aria-label="교정지"></section>
+  <aside id="panel" aria-label="교정 목록">
+    <div class="ai" id="aiBox" hidden>
+      <div class="row"><select id="aiScope" aria-label="AI 교정 범위"></select><button id="aiRun" class="solid">AI 교정</button></div>
+      <p id="aiMsg">비문, 호응, 영문 문법처럼 규칙으로 못 잡는 곳을 찾습니다. 이 단추를 누를 때만 고른 범위의 글이 Claude로 전송됩니다.</p>
+    </div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <p class="left"><span id="leftMsg"></span><button id="btnUndo" disabled>되돌리기</button></p>
+    <div id="chips"></div>
+    <div class="row find"><input id="q" type="search" placeholder="목록에서 찾기" aria-label="목록에서 찾기"><select id="stFilter" aria-label="처리 상태"><option value="wait">안 본 것</option><option value="all">전체</option><option value="ok">반영</option><option value="no">넘김</option></select></div>
+    <p class="keys"><kbd>J</kbd> 다음 <kbd>K</kbd> 이전 <kbd>A</kbd> 반영 <kbd>X</kbd> 넘기기 <kbd>Ctrl</kbd>+<kbd>Z</kbd> 되돌리기</p>
+    <div id="bulk"></div>
+    <div id="list"></div>
+  </aside>
+</main>
+</div>
+<dialog id="dlgSet"><form method="dialog">
+  <h2>교정 기준</h2>
+  <p>투고할 학술지나 출판사 규정에 맞춰 바꾸세요. 바꾸면 바로 다시 검사합니다.</p>
+  <label>표 제목 위치<select id="s_tablePos"><option value="above">표 위</option><option value="below">표 아래</option><option value="any">검사 안 함</option></select></label>
+  <label>그림 제목 위치<select id="s_figPos"><option value="below">그림 아래</option><option value="above">그림 위</option><option value="any">검사 안 함</option></select></label>
+  <label>표, 그림 번호 모양<select id="s_bracket"><option value="auto">원고에서 많이 쓴 쪽</option><option value="<">&lt;표 1&gt;</option><option value="〈">〈표 1〉</option><option value="[">[표 1]</option><option value="">표 1</option></select></label>
+  <label>참고문헌 순서<select id="s_refOrder"><option value="ko">국문 먼저</option><option value="en">영문 먼저</option><option value="none">검사 안 함</option></select></label>
+  <label>유의수준 별표<select id="s_star"><option value="10-5-1">* 10%, ** 5%, *** 1%</option><option value="5-1-0.1">* 5%, ** 1%, *** 0.1%</option></select></label>
+  <label>그림 최소 해상도<select id="s_dpi"><option value="150">150dpi</option><option value="200">200dpi</option><option value="300">300dpi (인쇄용)</option></select></label>
+  <label>긴 문장 기준<select id="s_longSent"><option value="130">130자</option><option value="170">170자</option><option value="220">220자</option></select></label>
+  <label class="wide">우리 용어집<textarea id="s_dict" rows="5" placeholder="한 줄에 하나씩&#10;기업집단 → 대규모기업집단"></textarea></label>
+  <div class="row end"><button value="ok" class="solid">닫기</button></div>
+</form></dialog>
+<dialog id="dlgOut"><form method="dialog">
+  <h2>내려받기</h2>
+  <label class="check"><input type="checkbox" id="o_wait" checked> 아직 안 본 제안도 함께 넣기</label>
+  <button type="button" class="out" data-o="docx"><b>변경추적 워드 파일</b><span id="outDocx"></span></button>
+  <button type="button" class="out" data-o="hwpx" id="outHwpxBtn"><b>고친 한글 파일</b><span>HWPX 원고의 글자만 바꿔 ZIP으로 묶습니다. 풀어서 한글로 여세요.</span></button>
+  <button type="button" class="out" data-o="ledger"><b>교정 대장</b><span>위치, 원문, 교정, 사유와 저자 질의서가 담긴 워드 표입니다. HWP와 PDF 원고는 이 표를 보며 옮기세요.</span></button>
+  <button type="button" class="out" data-o="csv"><b>엑셀용 목록</b><span>같은 내용을 CSV로 저장합니다.</span></button>
+  <button type="button" class="out" data-o="copy"><b>저자 질의 복사</b><span>메일에 붙여 넣을 수 있게 확인 사항만 복사합니다.</span></button>
+  <p id="outMsg" role="status"></p>
+  <div class="row end"><button type="button" id="btnClear">올린 원고 지우기</button><button value="ok">닫기</button></div>
+</form></dialog>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/pako_inflate.min.js"></script>
+<script src="vendor/cfb.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/cmaps-ko.js"></script>
+<script src="js/parse.js"></script>
+<script src="js/diff.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/key.js"></script>
+<script src="js/sample.js"></script>
+<script src="js/export.js"></script>
+<script src="js/easy.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
