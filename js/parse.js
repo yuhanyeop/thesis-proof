@@ -490,14 +490,14 @@ const Parse = (() => {
         const hs = part.filter(t => t.s.trim()).map(t => t.h).sort((p, q) => p - q), med = hs[hs.length >> 1] || 10, sup = [];
         for (const t of part) {
           if (!t.s) continue; let l = null;
-          if (t.h < med * .8 && /^\s*\d{1,3}\s*\)?\s*$/.test(t.s)) { sup.push(t); continue; }
+          if (t.h < (hs.at(-1) || med) * .8 && /^\s*\d{1,3}\s*\)?\s*$/.test(t.s)) { sup.push(t); continue; }
           for (let k = ls.length - 1; k >= 0 && k > ls.length - 40; k--) if (Math.abs(ls[k].y - t.y) < Math.max(3, Math.max(ls[k].h, t.h) * .42)) { l = ls[k]; break; }
           if (!l) { if (!t.s.trim()) continue; ls.push(l = { y: t.y, h: t.h, it: [] }); }
           l.it.push(t); if (t.s.trim() && t.h > l.h) { l.h = t.h; l.y = t.y; }
         }
-        for (const t of sup) { // 위로 올라간 작은 숫자는 주석 번호
-          let best = null; for (const l of ls) { const dy = l.y - t.y, x0 = Math.min(...l.it.map(q => q.x)), x1 = Math.max(...l.it.map(q => q.x + q.w)); if (dy > -2 && dy < l.h * .95 && t.x > x0 - 14 && t.x < x1 + 12 && (!best || dy < best.y - t.y)) best = l; }
-          if (best) { const x0 = Math.min(...best.it.filter(q => q.s.trim()).map(q => q.x)); best.it.push(t.x > x0 && best.y - t.y > best.h * .12 ? { ...t, sup: 1 } : t); } else ls.push({ y: t.y, h: t.h, it: [t] });
+        for (const t of sup) { // 위로 올라간 작은 숫자는 주석 번호. 바로 옆 글자와 크기를 견준다
+          let best = null, own = null; for (const l of ls) { const dy = l.y - t.y, x0 = Math.min(...l.it.map(q => q.x)), x1 = Math.max(...l.it.map(q => q.x + q.w)); if (Math.abs(dy) < Math.max(3, Math.max(l.h, t.h) * .42) && t.h > l.h * .8 && (!own || Math.abs(dy) < Math.abs(own.y - t.y))) own = l; if (dy > -2 && dy < l.h * .95 && t.x > x0 - 14 && t.x < x1 + 12 && t.h <= l.h * .8 && (!best || dy < best.y - t.y)) best = l; }
+          if (own && !(best && best.y - t.y > best.h * .12 && Math.abs(own.y - t.y) > 1)) own.it.push(t); else if (best) { const x0 = Math.min(...best.it.filter(q => q.s.trim()).map(q => q.x)); best.it.push(best.y - t.y > best.h * .12 && (t.x > x0 || best.h > med * .95) ? { ...t, sup: 1 } : t); } else ls.push({ y: t.y, h: t.h, it: [t] });
         }
         for (const l of ls) {
           { const w = {}; for (const t of l.it) if (t.s.trim()) { const k = Math.round(t.h * 2) / 2; w[k] = (w[k] || 0) + t.s.trim().length; } l.hm = +(Object.entries(w).sort((p, q) => q[1] - p[1])[0]?.[0] || l.h); } // 가장 많은 글자의 크기
@@ -536,6 +536,7 @@ const Parse = (() => {
     const all = pages.flatMap(p => p.ls), ends = all.filter(l => /\s$/.test(l.s)).length;
     const trust = ends > all.length * .15;
     const hs = all.filter(l => l.s.length > 20).map(l => l.hm).sort((a, b) => a - b), body = hs[hs.length >> 1] || 10;
+    const figures = (s, n) => (s.match(/\d[\d.,]*\*{0,3}(?=\s|$)/g) || []).length >= n && s.length < 110 && !/다\.\s*$/.test(s) && (s.match(/[가-힣]/g) || []).length < s.replace(/\s/g, '').length * .45; // 숫자가 늘어선 줄. 숫자가 많은 문장은 빼고 본다
     let cur = null, last = null;
     const unmark = b => { const soft = new Set(b.soft); let o = '', m, re = /\uE000(\d+)\uE001/g, p = 0; const S = []; b.marks = []; const copy = (a, z) => { for (let i = a; i < z; i++) { if (soft.has(i)) S.push(o.length); o += b.text[i]; } }; while (m = re.exec(b.text)) { copy(p, m.index); b.marks.push({ at: o.length, num: +m[1], type: '각주' }); p = m.index + m[0].length; } copy(p, b.text.length); b.text = o; b.soft = S; };
     const glue = (t, l) => { if (/[a-z]-$/.test(t.text) && /^[a-z]/.test(l)) t.text = t.text.slice(0, -1); else if (!/\s$/.test(t.text)) { const cjk = /[가-힣]$/.test(t.text.replace(/\uE000\d+\uE001$/, '')) && /^[가-힣]/.test(l); if (!cjk) t.text += ' '; else if (!trust) { t.soft.push(t.text.length); t.text += ' '; } } t.text += l; };
@@ -549,7 +550,7 @@ const Parse = (() => {
       const cut = new Set(L.slice(f)); p.ls = p.ls.filter(l => !cut.has(l));
     } });
     const flush = () => { if (cur) { B.page = cur.page; cur.b.text = cur.b.text.replace(/\s+$/, ''); unmark(cur.b); B.add('p', cur.b, { big: cur.h > body * 1.15 }); cur = null; } };
-    const CAP = /^\s*[<〈＜\[［【]?\s*(표|그림|Table|Figure|Fig\.)\s*[\dA-Z]/, HEAD = /^\s*([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\.|제\s*\d+\s*[장절]|\d+(\.\d+)*\.?\s+[가-힣A-Z]|[가나다라마바사]\.\s|참고문헌|References|Abstract|국문\s*초록)/;
+    const CAP = /^\s*[<〈＜\[［【]?\s*(표|그림|Table|Figure|Fig\.)\s*[\dA-Z]/, HEAD = /^\s*([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\.|제\s*\d+\s*[장절]|[1-9]\d?(\.[1-9]\d?)*\.?\s+(?!(년|월|일|개|명|배|건|회|차|면|쪽|편|종|점|단계|이고|이며|이다|에서|으로|로|보다|수준)(\s|[가-힣]|$))[가-힣A-Z]|[가나다라마바사]\.\s|참고문헌|References|Abstract|국문\s*초록)/;
     pages.forEach((p, n) => {
       const xs = p.ls.map(l => l.x).sort((a, b) => a - b), colL = [xs[Math.floor(xs.length * .15)] || 0, Math.min(...p.ls.filter(l => l.col).map(l => l.x), 1e9)];
       const x2 = [Math.max(0, ...p.ls.filter(l => !l.col).map(l => l.x2)), Math.max(0, ...p.ls.filter(l => l.col).map(l => l.x2))];
@@ -558,12 +559,12 @@ const Parse = (() => {
       figs.sort((a, b) => a.y - b.y);
       p.ls.forEach((l, k) => {
         figAt(l.y);
-        const c = l.col ? 1 : 0, tabby = l.s.includes('\t') || (l.s.match(/\d[\d.,]*\*{0,3}(?=\s)/g) || []).length >= 4 && l.s.length < 110 && !/다\.\s*$/.test(l.s);
+        const c = l.col ? 1 : 0, tabby = l.s.includes('\t') || figures(l.s, 4);
         const indent = l.x - colL[c] > body * .7, short = last && last.x2 < x2[last.col ? 1 : 0] - body * 3;
         const gap = last && last.pg === n && (last.col | 0) === c ? l.y - last.y > Math.max(last.h, l.h) * 2.3 : false;
-        const isNew = !cur || tabby || cur.tabby || CAP.test(l.s) || HEAD.test(l.s) || short || gap || Math.abs(l.h - last.h) > 1.5 || indent && !(last && last.x - colL[last.col ? 1 : 0] > body * .7 && l.x === last.x);
+        const nth = +(l.s.match(/^\s*(\d{1,3})\)\s*\S/)?.[1] || 0), isNew = !cur || nth && nth === cur.nth + 1 || tabby || cur.tabby || CAP.test(l.s) || HEAD.test(l.s) || short || gap || Math.abs(l.h - last.h) > 1.5 || indent && !(last && last.x - colL[last.col ? 1 : 0] > body * .7 && l.x === last.x);
         if (isNew) flush();
-        if (!cur) cur = { b: B.buf(), page: n + 1, h: l.h, tabby };
+        if (!cur) cur = { b: B.buf(), page: n + 1, h: l.h, tabby, nth };
         else { glue(cur.b, l.s); last = { ...l, pg: n }; return; }
         cur.b.text += l.s; last = { ...l, pg: n };
       });
@@ -573,7 +574,8 @@ const Parse = (() => {
     // 숫자가 탭으로 나뉜 줄이 이어지면 표로 묶는다
     const out = [], bl = doc.blocks;
     for (let i = 0; i < bl.length;) {
-      let j = i; while (j < bl.length && bl[j].kind === 'p' && (bl[j].text.includes('\t') || (bl[j].text.match(/\d[\d.,]*\*{0,3}(?=\s|$)/g) || []).length >= 3 && bl[j].text.length < 110 && !/다\.\s*$/.test(bl[j].text)) && bl[j].page === bl[i].page) j++;
+      const row = k => bl[k]?.kind === 'p' && (bl[k].text.includes('\t') || figures(bl[k].text, 3)), lone = k => bl[k]?.kind === 'p' && /^\s*[(\-]{0,2}\d[\d.,]*\)?\*{0,3}\s*$/.test(bl[k].text); // 값이 하나뿐인 줄도 표 가운데 있으면 표의 줄이다
+      let j = i; while (j < bl.length && (row(j) || lone(j) && (j > i || row(j + 1))) && bl[j].page === bl[i].page) j++;
       if (j - i >= 2) {
         const T = tableBuf(bl.slice(i, j).map(x => x.text.split('\t').map(t => ({ paras: [{ text: t.trim(), segs: [] }] }))));
         out.push({ ...bl[i], kind: 'table', text: T.b.text, cells: T.cells, nr: T.nr, nc: T.nc, soft: [] }); i = j;
@@ -610,12 +612,12 @@ const Parse = (() => {
   function linkNotes(doc) {
     const B = doc.blocks, heads = new Map();
     for (const b of B) if (['p', 'note', 'h', 'ref'].includes(b.kind) && !b.head) { const m = b.text.match(/^\s*(?:주\s*)?(\d{1,3})\s*\)\s*(?=\S)/) || b.sup?.[0]?.[0] === 0 && b.text.match(/^(\d{1,3})\s*(?=\S)/); if (m) (heads.get(+m[1]) || heads.set(+m[1], []).get(+m[1])).push([b, m[0].length]); }
-    const has = new Set(B.filter(b => b.kind === 'fn').map(b => b.fn)), used = new Set(), typed = [];
+    const has = new Set(B.filter(b => b.kind === 'fn').map(b => b.fn)), used = new Set(), typed = [], maybe = [];
     for (const b of B) {
       if (!['p', 'h', 'cap', 'table', 'note'].includes(b.kind)) continue;
       const add = (at, e, num) => { if (num && !b.marks.some(m => m.at === at)) typed.push([b, { at, e, num, type: '주', typed: true }]); };
       for (const [s, e] of b.sup || []) { const m = b.text.slice(s, e).trim().match(/^(?:주\s*)?\(?(\d{1,3})\s*\)?$/); if (m && s > 0 && /[가-힣.,)”’"'\]』」]\s?$/.test(b.text.slice(0, s))) add(s, e, +m[1]); }
-      if (b.kind === 'p') for (const m of b.text.matchAll(/[가-힣.,”’"』」](\d{1,3})\)/g)) { const at = m.index + 1, pre = b.text.slice(0, at); if ((pre.match(/\(/g) || []).length > (pre.match(/\)/g) || []).length) continue; if (heads.has(+m[1])) add(at, at + m[1].length + 1, +m[1]); }
+      if (b.kind === 'p') for (const m of b.text.matchAll(/[가-힣.,”’"』」](\d{1,3})\)/g)) { const at = m.index + 1, pre = b.text.slice(0, at); if ((pre.match(/\(/g) || []).length > (pre.match(/\)/g) || []).length) continue; if (heads.has(+m[1])) add(at, at + m[1].length + 1, +m[1]); else if (+m[1]) maybe.push([b, { at, e: at + m[1].length + 1, num: +m[1], type: '주', typed: true }]); }
     }
     const mk = [...typed.map(([b, m]) => [b, m]), ...(doc.type === 'pdf' ? B.flatMap(b => b.marks.map(m => [b, m])) : [])].sort((a, z) => a[0].i - z[0].i || a[1].at - z[1].at);
     if (typed.length && !typed.some(([b, m]) => heads.has(m.num))) { return; } // 짝이 되는 글이 하나도 없으면 주석이 아니다
@@ -624,6 +626,18 @@ const Parse = (() => {
       if (has.has(m.type + ' ' + m.num)) continue;
       const c = (heads.get(m.num) || []).find(([q]) => !used.has(q) && q.i > b.i && !/^[ⅠⅡⅢⅣⅤ]/.test(q.text)); if (!c) continue;
       used.add(c[0]); Object.assign(c[0], { kind: 'fn', num: m.num, fn: m.type + ' ' + m.num, sub: 0, typed: c[1], cap: null });
+    }
+    if (doc.type === 'pdf') for (let k = 1; k < B.length - 1; k++) { const b = B[k], p = B[k - 1], q = B[k + 1]; if (['p', 'ref'].includes(b.kind) && p.kind === 'fn' && p.typed !== undefined && q.kind === 'fn' && q.num === p.num + 1 && !/[다음면조항]\.\s*$/.test(p.text)) Object.assign(b, { kind: 'fn', num: p.num, fn: p.fn, sub: 1, cap: null }); } // 줄이 바뀌며 끊긴 주석
+    // 짝을 못 찾은 본문 번호와 주석 글: 앞뒤 흐름이 주석이면 주석으로 읽고, 어긋났다는 사실은 대조할 때 알린다
+    if (used.size < 2 || doc.type === 'pdf') return;
+    const noted = b => b.kind === 'fn' || b.marks.some(m => m.typed), lone = [];
+    for (const [n, L] of heads) for (const [b, len] of L) if (!used.has(b) && b.kind !== 'fn' && !/^[ⅠⅡⅢⅣⅤ]/.test(b.text)) lone.push([b, len, n]);
+    lone.sort((x, y) => x[0].i - y[0].i); const add2 = [], seq = [];
+    for (const [b, len, n] of lone) { const p = B[b.i - 1], q = B[b.i + 1]; if (p && (p.kind === 'fn' || p.marks.some(m => m.typed) || maybe.some(([x]) => x === p)) || q?.kind === 'fn' && q.typed) { Object.assign(b, { kind: 'fn', num: n, fn: '주 ' + n, sub: 0, typed: len, cap: null }); add2.push(b); } }
+    for (const b of B) for (const m of b.marks) if (m.typed) seq.push([b.i, m.at, m.num]);
+    for (const [b, m] of maybe) {
+      const lo = seq.filter(([i, at]) => i < b.i || i === b.i && at < m.at).at(-1)?.[2] ?? 0, hi = seq.find(([i, at]) => i > b.i || i === b.i && at > m.at)?.[2] ?? Infinity;
+      if (b.kind !== 'fn' && (add2.length || m.num > lo && m.num < hi && m.num <= lo + 3) && !b.marks.some(x => x.at === m.at)) { b.marks.push(m); b.marks.sort((x, y) => x.at - y.at); }
     }
   }
   function classify(doc) {
@@ -679,17 +693,18 @@ const Parse = (() => {
   const full = b => (b.head ? b.head + ' ' : '') + b.text;
   /* 그림 눈대중: 여백을 잘라 64칸으로 줄인 밝기 표. 다시 저장하거나 크기를 바꿔도 거의 같게 나온다 */
   async function sigs(doc) {
-    const N = 64;
+    const N = 64; let kept = 0;
     for (const b of doc.blocks) {
       const g = b.img; if (b.kind !== 'fig' || !g?.url || g.sig !== undefined) continue; g.sig = null;
       try {
-        const im = new Image(); im.src = g.url; await im.decode(); const k = Math.min(1, 700 / Math.max(im.naturalWidth || 700, im.naturalHeight || 700)), w = Math.max(1, Math.round((im.naturalWidth || 700) * k)), h = Math.max(1, Math.round((im.naturalHeight || 400) * k));
+        const im = new Image(); im.src = g.url; await im.decode(); const k = Math.min(1, 1000 / Math.max(im.naturalWidth || 700, im.naturalHeight || 700)), w = Math.max(1, Math.round((im.naturalWidth || 700) * k)), h = Math.max(1, Math.round((im.naturalHeight || 400) * k));
         const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h);
         const d = x.getImageData(0, 0, w, h).data, L = (i, j) => { const p = (j * w + i) * 4; return .3 * d[p] + .59 * d[p + 1] + .11 * d[p + 2]; }; let x0 = w, x1 = 0, y0 = h, y1 = 0;
         for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (L(i, j) < 236) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
         if (x1 <= x0 || y1 <= y0) continue; const W = x1 - x0 + 1, H = y1 - y0 + 1, S = new Float32Array(N * N), n = new Float32Array(N * N);
         for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = Math.min(N - 1, j * N / H | 0) * N + Math.min(N - 1, i * N / W | 0); S[q] += L(x0 + i, y0 + j); n[q]++; }
-        for (let q = 0; q < N * N; q++) S[q] = n[q] ? S[q] / n[q] / 255 : 1; g.sig = S; g.ratio = W / H;
+        for (let q = 0; q < N * N; q++) S[q] = n[q] ? S[q] / n[q] / 255 : 1; g.sig = S; g.ratio = W / H; g.box = [x0 / w, y0 / h, W / w, H / h];
+        if (kept++ < 120) { const f = new Uint8Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) f[j * w + i] = L(i, j); g.fine = { w, h, d: f }; }
       } catch { }
     }
     return doc;

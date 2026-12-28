@@ -1,12 +1,12 @@
 /* 처음 열었을 때 보여 주는 예시 원고. 내용과 숫자는 모두 지어낸 것이다. */
 const Sample = (() => {
-  const bar = (vals, w = 300, h = 170) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#fff"/>${vals.map((v, i) => `<rect x="${30 + i * 42}" y="${h - 20 - v}" width="26" height="${v}" fill="#444"/>`).join('')}<path d="M20 10V${h - 20}H${w - 10}" stroke="#000" fill="none"/></svg>`);
+  const bar = (vals, say = vals, w = 480, h = 272) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#fff"/>${vals.map((v, i) => `<rect x="${54 + i * 68}" y="${h - 34 - v * 1.7}" width="40" height="${v * 1.7}" fill="#4a6fa5"/><text x="${74 + i * 68}" y="${h - 42 - v * 1.7}" font-size="17" font-family="sans-serif" text-anchor="middle" fill="#111">${(say[i] / 10).toFixed(1)}</text><text x="${74 + i * 68}" y="${h - 12}" font-size="16" font-family="sans-serif" text-anchor="middle" fill="#111">${2017 + i}</text>`).join('')}<path d="M34 14V${h - 34}H${w - 14}" stroke="#000" fill="none"/></svg>`);
   const F = { k: 'fig', img: { url: bar([60, 72, 81, 78, 96, 118]), pw: 480, ph: 272, wIn: 4.7, hIn: 2.66, hash: 'sample' } };
-  const F2 = { k: 'fig', img: { url: bar([60, 72, 81, 78, 118, 96]), pw: 480, ph: 272, wIn: 4.7, hIn: 2.66, hash: 'sample2' } };
+  const F2 = { k: 'fig', img: { url: bar([60, 72, 81, 78, 96, 118], [60, 72, 81, 87, 96, 118]), pw: 480, ph: 272, wIn: 4.7, hIn: 2.66, hash: 'sample2' } };
   const T1o = [['연도', '표본 수', '비율(%)'], ['2020', '412', '32.0'], ['2021', '431', '33.5'], ['2022', '444', '34.5'], ['합계', '1,287', '100.0']];
   const T1r = [['연도', '표본 수', '비율(%)'], ['2020', '412', '32.0'], ['2021', '431', '33.5'], ['2022', '444', '34.5'], ['합계', '1,278', '100.0']];
   const T2o = [['변수', '모형 1', '모형 2'], ['TAX', '-0.043***', '-0.038**'], ['', '(-2.87)', '(-2.11)'], ['SIZE', '0.012**', '0.011***'], ['', '(2.24)', '(1.78)'], ['LEV', '0.105***', '0.098***'], ['', '(4.02)', '(3.76)'], ['표본 수', '1,287', '1,287']];
-  const T2r = T2o.map(r => [...r]); T2r.splice(4, 1); T2r[1][2] = '-0.083**';
+  const T2r = T2o.map(r => [...r]); T2r.splice(4, 1); T2r[1][2] = '-0.083**'; T2r[5 - 1][1] = '0.105';
   const rows = [ // [종류, 원본, 수정본, 쪽]
     ['h', '조세회피가 기업가치에 미치는 영향', '조세회피가 기업가치에 미치는 영향', 1],
     ['h', '국문초록', '국문초록', 1],
