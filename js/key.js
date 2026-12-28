@@ -369,7 +369,7 @@ const Key = (() => {
   function run(A, B, cmp) {
     const out = [], tx = { cover: new Set(), capA: new Set(), capB: new Set(), A: A.blocks.map(b => norm(b.text)).join(''), B: B.blocks.map(b => norm(b.text)).join('') }, stat = {};
     stat.note = notes(A, B, out); stat.table = tables(A, B, out, tx); stat.fig = figs(A, B, out, tx); stat.title = titles(A, B, cmp, out, tx); Object.assign(stat, body(A, B, cmp, out, tx));
-    const sa = absOf(A), sb = absOf(B); for (const x of out) if (['text', 'gone', 'title'].includes(x.grp) && x.order >= 0 && (x.src === 'A' ? sa : sb).has(x.order)) { x.grp = 'abs'; x.pri = 0; }
+    const sa = absOf(A), sb = absOf(B); for (const x of out) if (['text', 'gone', 'title'].includes(x.grp) && x.order >= 0 && (x.src === 'A' ? sa : sb).has(x.order)) { x.grp = 'abs'; x.pri = 0; x.title = x.title.replace(/^본문의/, '초록의'); }
     const pa = [...sa].filter(i => A.blocks[i].kind !== 'h'), pb = [...sb].filter(i => B.blocks[i].kind !== 'h'), okA = pb.filter(j => cmp.map.has(j) && norm(A.blocks[cmp.map.get(j)].text) === norm(B.blocks[j].text)); stat.abs = { a: pa.length, b: pb.length, ok: okA.map(j => cut(B.blocks[j].text, 60)) };
     const G = GROUPS.map(g => g[0]); out.sort((a, b) => G.indexOf(a.grp) - G.indexOf(b.grp) || (a.pri || 0) - (b.pri || 0) || a.order - b.order);
     const seen = new Map(); for (const x of out) { let h = 5381; for (const c of [x.grp, x.cat, x.title, JSON.stringify(x.L?.segs || x.L?.empty || ''), JSON.stringify(x.R?.segs || x.R?.empty || ''), JSON.stringify(x.lines || '')].join('\u0001')) h = Math.imul(h, 33) ^ c.charCodeAt(0); let k = 'k' + (h >>> 0).toString(36); const n = seen.get(k) || 0; seen.set(k, n + 1); x.k = n ? k + '_' + n : k; }
