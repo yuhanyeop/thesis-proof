@@ -5,7 +5,8 @@
 const Key = (() => {
   const GROUPS = [['note', '주석'], ['table', '표'], ['fig', '그림'], ['title', '제목과 번호'], ['abs', '초록'], ['gone', '빠진 내용'], ['text', '본문 글자']];
   const PUNC = { '‘': "'", '’': "'", '‛': "'", '“': '"', '”': '"', '〈': '<', '〉': '>', '＜': '<', '＞': '>', '−': '-', '–': '-', '—': '-', '‐': '-', '‑': '-', '－': '-', 'ㆍ': '·', '・': '·', '‧': '·', '∙': '·', '⋅': '·', '•': '·', '～': '~', '∼': '~', '〜': '~', '（': '(', '）': ')', '，': ',', '．': '.', '：': ':', '；': ';', '％': '%', '＊': '*', '∗': '*', '⁎': '*', '✱': '*', '﹡': '*', '٭': '*', '＋': '+', '＝': '=', '／': '/', '…': '...', '′': "'" };
-  const norm = s => (s || '').replace(/[\s\u00A0\u200B\u00AD\uFEFF]+/g, '').replace(/[^\x00-\x7F가-힣]/g, c => PUNC[c] || c).replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  const seenN = new Map(), norm = s => { if (!s) return ''; let r = seenN.get(s); if (r === undefined) { if (seenN.size > 40000) seenN.clear(); seenN.set(s, r = norm1(s)); } return r; };
+  const norm1 = s => s.replace(/[\s\u00A0\u200B\u00AD\uFEFF]+/g, '').replace(/[^\x00-\x7F가-힣]/g, c => PUNC[c] || c).replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
   const bare = s => norm(s).replace(/[^\p{L}\p{N}]/gu, '');
   const sim = (a, b) => { a = norm(a); b = norm(b); return a === b ? 1 : Diff.sim(a, b); };
   const cut = (s, n) => { s = s.replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
@@ -261,7 +262,7 @@ const Key = (() => {
     const x = p >= 0 ? B.blocks[cmp.back.get(p)] : null, y = q < A.blocks.length ? B.blocks[cmp.back.get(q)] : null, one = s => s.replace(/\s+/g, ' ').trim();
     return { where: x || y ? where(B, x || y) : '', segs: [x && { t: '… ' + one(x.text).slice(-50) + '\n' }, { t: '여기에 있어야 합니다', m: 'slot' }, y && { t: '\n' + one(y.text).slice(0, 50) + ' …' }].filter(Boolean) };
   }
-  function body(A, B, cmp, out, tx) {
+  function body(A, B, cmp, out, tx, on) {
     const grams = s => { const o = new Set(); for (let i = 0; i + 4 <= s.length; i++) o.add(s.substr(i, 4)); return o; }, cover = (g, s) => { if (!g.size) return 0; let c = 0; for (const x of g) if (s.includes(x)) c++; return c / g.size; };
     const nA = A.blocks.map(b => norm(b.text)), nB = B.blocks.map(b => norm(b.text)), sents = t => t.split(/(?<=[다요음함임됨]\.)\s*|\n/).map(s => s.trim()).filter(s => norm(s).length > 5);
     // 이 글이 상대 원고의 다른 자리에 있는가. 그 자리가 원래 짝부터 갖고 있던 글이면 치지 않는다
@@ -279,8 +280,8 @@ const Key = (() => {
       const ex = extra(b.text, b.i); if (ex.length) out.push({ grp: b.kind === 'note' ? 'table' : 'gone', cat: '내용 추가', title: b.kind === 'ref' ? '원본에 없던 참고문헌입니다' : ex.length < sents(b.text).length ? `원본에 없던 문장 ${ex.length}개가 들어갔습니다` : '원본에 없던 문단이 들어갔습니다', L: { where: '', empty: '원본에 없습니다' }, R: { where: where(B, b), segs: [{ t: ex.length < sents(b.text).length ? ex.join(' ') : cut(b.text, 600), m: 'x' }] }, order: b.i, find: { a: '', b: find(ex[0]) } });
     }
     let same = 0, tot = 0, sp = 0; const script = d => /^hwp/.test(d.type);
-    for (const [j, i] of cmp.map) {
-      const a = A.blocks[i], b = B.blocks[j];
+    let done = 0; for (const [j, i] of cmp.map) {
+      on('body', done++ / cmp.map.size); const a = A.blocks[i], b = B.blocks[j];
       if ((a.eq || b.eq) && (script(A) && script(B) || A.type === B.type) && (a.eq || []).map(norm).join('|') !== (b.eq || []).map(norm).join('|')) { const m = marks((a.eq || []).join('\n'), (b.eq || []).join('\n')); out.push({ grp: 'text', cat: '수식', title: (b.eq || []).length < (a.eq || []).length ? '수식이 빠졌습니다' : '수식이 다릅니다', tip: '수식 편집기의 글로 견준 것입니다.', L: { where: where(A, a), segs: m.L }, R: { where: where(B, b), segs: m.R }, order: j, find: { a: find(a.text.replace(/\[수식\]/g, '\n')), b: find(b.text.replace(/\[수식\]/g, '\n')) } }); }
       if (!tk(b) || !tk(a) || tx.capA.has(i) || tx.capB.has(j)) continue; tot++; if (nA[i] === nB[j]) { same++; if (a.text !== b.text) sp++; continue; }
       const m = marks(a.text, b.text), ty = (z, s, e) => s === e || z.marks.some(k => k.typed && s >= k.at && e <= k.e);
@@ -334,7 +335,7 @@ const Key = (() => {
     o.push(...R.sort((x, y) => y.n * y.top - x.n * x.top).slice(0, 12).map(z => ({ a: put(z.f, fa), b: put(z.f, fb) }))); return o;
   }
   const FINE = { t: .08, k: 0, q: 5.2, top: .3, Z: 7, S: 3 }; // 그림이 흐려진 정도(p98)에 맞춰 기준을 올린다
-  function figs(A, B, out, tx) {
+  function figs(A, B, out, tx, on) {
     const list = d => { const inv = new Map(Rules.inventory(d).list.filter(x => x.obj).map(x => [x.obj.i, x.cap])); return d.blocks.filter(b => b.kind === 'fig').map(b => { const cap = capOf(d, inv.get(b.i), null); return { b, cap, name: cap ? cap.num : '' }; }).filter(x => x.cap || !(x.b.img?.wIn && x.b.img.wIn < .5 && x.b.img.hIn < .5)); };
     const X = list(A), Y = list(B), pdf = A.type === 'pdf' || B.type === 'pdf', lim = pdf ? .5 : .05, look = new Map(), S = (a, b) => { const k = a.b.i + '_' + b.b.i; if (!look.has(k)) look.set(k, shot(a.b, b.b)); return look.get(k); };
     const P = pair(X, Y, (a, b) => { const s = S(a, b), c = a.cap && b.cap ? sim(a.cap.title, b.cap.title) * .75 + (a.name === b.name ? .25 : 0) : null; return (s === null ? .3 : s < lim ? 1 : .15) * (c === null ? .8 : .45) + (c === null ? 0 : c * .55); }, .1, .7);
@@ -342,9 +343,9 @@ const Key = (() => {
     for (const x of P.gone) if (x.cap) tx.cover.add(x.cap.i);
     for (const x of P.gone) out.push({ grp: 'fig', cat: '그림 빠짐', title: x.name ? `${x.name} 그림이 빠졌습니다` : '그림이 빠졌습니다', L: side(A, x), R: { where: '', empty: '수정본에 이 그림이 없습니다' }, order: x.b.i, find: { a: f(x), b: '' } });
     for (const x of P.fresh) out.push({ grp: 'fig', cat: '그림 추가', title: '원본에 없던 그림이 들어갔습니다', L: { where: '', empty: '원본에 이 그림이 없습니다' }, R: side(B, x), order: x.b.i, find: { a: '', b: f(x) } });
-    const all = [...P.pairs, ...P.moved];
+    const all = [...P.pairs, ...P.moved]; let done = 0;
     for (const [a, b] of all) {
-      if (a.cap && b.cap) capDiff(A, B, a.cap, b.cap, out, tx); const s = S(a, b), base = { grp: 'fig', L: side(A, a), R: side(B, b), order: b.b.i, find: { a: f(a), b: f(b) } };
+      on('fig', done++ / all.length); if (a.cap && b.cap) capDiff(A, B, a.cap, b.cap, out, tx); const s = S(a, b), base = { grp: 'fig', L: side(A, a), R: side(B, b), order: b.b.i, find: { a: f(a), b: f(b) } };
       if (s === null) { blind++; if (a.b.img?.hash && b.b.img?.hash && A.type === B.type) out.push({ ...base, cat: '그림 확인', title: `${nmf(b)}의 그림 파일이 바뀌었습니다`, tip: '이 형식은 화면에 띄울 수 없어 파일만 견주었습니다. 한글에서 눈으로 확인하세요.' }); else out.push({ ...base, cat: '그림 확인', pri: 1, title: `${josa(b.name || '이 그림', '은', '는')} 눈으로 확인해 주세요`, tip: '자동으로 견줄 수 없는 그림입니다.' }); continue; }
       let z = (pdf || a.b.img.hash !== b.b.img.hash) && s < .25 ? fine(a.b, b.b) : null; if (pdf && z && (z.noise > .06 || z.length > 6)) z = null; // PDF는 쪽을 떠 온 그림이라 깨끗이 겹칠 때만 믿는다
       const iu = a.b.img, iv = b.b.img, sh = q => q.wIn && q.hIn && q.pw && q.ph ? q.wIn / q.hIn / (q.pw / q.ph) : 0, su = sh(iu), sv = sh(iv), bent = su && sv && !iu.vector && !iv.vector && Math.abs(Math.log(su / sv)) > .08 && (pdf || iu.ratio && Math.abs(Math.log(iu.ratio / iv.ratio)) < .05), bend = bent ? `원본보다 ${sv > su ? '옆으로' : '위아래로'} 늘어났습니다.` : '';
@@ -366,9 +367,9 @@ const Key = (() => {
       if (KW.test(t)) { S.add(b.i); on = Math.min(on, 2); continue; } if (on && (b.kind === 'h' || b.kind === 'toc' || b.kind === 'cap')) on = 0; if (on > 0) { if (on > 2 || S.has(b.i - 1) && !KW.test(doc.blocks[b.i - 1].text)) S.add(b.i); on--; } }
     return S;
   }
-  function run(A, B, cmp) {
+  function run(A, B, cmp, on = () => { }) {
     const out = [], tx = { cover: new Set(), capA: new Set(), capB: new Set(), A: A.blocks.map(b => norm(b.text)).join(''), B: B.blocks.map(b => norm(b.text)).join('') }, stat = {};
-    stat.note = notes(A, B, out); stat.table = tables(A, B, out, tx); stat.fig = figs(A, B, out, tx); stat.title = titles(A, B, cmp, out, tx); Object.assign(stat, body(A, B, cmp, out, tx));
+    on('note', 0); stat.note = notes(A, B, out); on('table', 0); stat.table = tables(A, B, out, tx); on('fig', 0); stat.fig = figs(A, B, out, tx, on); on('body', 0); stat.title = titles(A, B, cmp, out, tx); Object.assign(stat, body(A, B, cmp, out, tx, on));
     const sa = absOf(A), sb = absOf(B); for (const x of out) if (['text', 'gone', 'title'].includes(x.grp) && x.order >= 0 && (x.src === 'A' ? sa : sb).has(x.order)) { x.grp = 'abs'; x.pri = 0; x.title = x.title.replace(/^본문의/, '초록의'); }
     const pa = [...sa].filter(i => A.blocks[i].kind !== 'h'), pb = [...sb].filter(i => B.blocks[i].kind !== 'h'), okA = pb.filter(j => cmp.map.has(j) && norm(A.blocks[cmp.map.get(j)].text) === norm(B.blocks[j].text)); stat.abs = { a: pa.length, b: pb.length, ok: okA.map(j => cut(B.blocks[j].text, 60)) };
     const G = GROUPS.map(g => g[0]); out.sort((a, b) => G.indexOf(a.grp) - G.indexOf(b.grp) || (a.pri || 0) - (b.pri || 0) || a.order - b.order);

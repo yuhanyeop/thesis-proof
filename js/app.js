@@ -7,7 +7,7 @@ let sample = null, downloads = null, aiCtl = null, byKey = new Map(), byBlock = 
 /* ── 저장: 올린 원고와 판단은 이 브라우저 안에만 둔다 ── */
 const idb = () => new Promise((ok, no) => { const r = indexedDB.open('proof', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 async function dbDo(mode, f) { try { const d = await idb(); return await new Promise((ok, no) => { const t = d.transaction('s', mode), r = f(t.objectStore('s')); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); }); } catch { return null; } }
-let saveT; const save = () => { if (S.sample) return; clearTimeout(saveT); saveT = setTimeout(() => dbDo('readwrite', s => s.put({ dec: S.dec, ai: S.ai, view: S.view, easy: S.easy }, 'work')), 300); };
+let saveT; const save = () => { if (S.sample || !S.A || !S.B) return; clearTimeout(saveT); saveT = setTimeout(() => dbDo('readwrite', s => s.put({ dec: S.dec, ai: S.ai, view: S.view, easy: S.easy }, 'work')), 300); };
 const saveFiles = () => dbDo('readwrite', s => { for (const k of 'AB') S[k]?.buf ? s.put({ name: S[k].name, buf: S[k].buf }, k) : s.delete(k); });
 
 const target = () => (S.B || S.A)?.doc;
@@ -15,14 +15,18 @@ const key = x => { let h = 5381; for (const c of [x.src, x.block, x.s, x.e, x.fr
 const layer = x => x.src === 'cmp' ? 'blue' : 'red';
 const st = x => S.dec[x.k]?.st, to = x => S.dec[x.k]?.to ?? x.to;
 
-function analyse() {
-  const doc = target(); if (!doc) return; S.key = null;
-  let red = Rules.run(doc, set); S.cmp = null; let blue = [];
+let turn = 0, keepAI = []; const nth = { A: 0, B: 0 }, halt = () => { turn++; nth.A++; nth.B++; Calc.stop(); };
+/* 계산은 calc.js의 일꾼이 한다. 그사이 다른 파일을 넣거나 그만두면 false */
+async function analyse() {
+  const my = ++turn, doc = target(); if (!doc) return false; S.key = null; S.cmp = null;
+  if (!(S.A && S.B) && !document.body.classList.contains('detail')) { S.items = []; byKey = new Map(); byBlock = new Map(); return true; }
+  const got = await Calc.run(S.A?.doc, S.B?.doc, set, (s, p) => my === turn && Easy.step(s, p)); if (!got || my !== turn) return false;
+  let red = got.red, blue = [];
   if (S.A && S.B) {
-    S.cmp = Diff.compare(S.A.doc, S.B.doc); blue = S.cmp.items;
-    try { S.key = Key.run(S.A.doc, S.B.doc, S.cmp); } catch (e) { console.error(e); }
+    if (!got.key) throw new Error('견주는 중에 문제가 생겼습니다. 파일을 다시 넣어 주세요.');
+    S.cmp = got.cmp; S.key = got.key; blue = S.cmp.items;
     // 원본부터 있던 잘못인지, 고치다가 새로 생긴 잘못인지 가른다
-    const old = new Map(); for (const x of Rules.run(S.A.doc, set)) { const k = x.block; (old.get(k) || old.set(k, new Set()).get(k)).add(x.cat + '|' + (x.whole ? x.why.replace(/\d+/g, '') : x.from)); }
+    const old = new Map(); for (const x of got.old) { const k = x.block; (old.get(k) || old.set(k, new Set()).get(k)).add(x.cat + '|' + (x.whole ? x.why.replace(/\d+/g, '') : x.from)); }
     const oldAll = new Set([...old.values()].flatMap(s => [...s]));
     for (const x of red) { const i = S.cmp.map.get(x.block), k = x.cat + '|' + (x.whole ? x.why.replace(/\d+/g, '') : x.from); x.tag = i !== undefined && old.get(i)?.has(k) || x.whole && oldAll.has(k) ? 'old' : 'new'; }
   }
@@ -32,6 +36,7 @@ function analyse() {
   byKey = new Map(); byBlock = new Map();
   for (const x of S.items) { x.k = key(x); while (byKey.has(x.k)) x.k += '_'; byKey.set(x.k, x); (byBlock.get(x.block) || byBlock.set(x.block, []).get(x.block)).push(x); }
   if (S.sel && !byKey.has(S.sel)) S.sel = null;
+  return true;
 }
 
 /* ── 교정지 그리기 ── */
@@ -160,15 +165,17 @@ function names() { for (const k of 'AB') { $('name' + k).textContent = S[k]?.nam
 function say(t, err) { $('notice').textContent = t; $('notice').className = err ? 'err' : ''; }
 
 /* ── 파일 ── */
+const twin = (a, b) => { if (!a || !b || a.byteLength !== b.byteLength) return false; const p = new Uint8Array(a), q = new Uint8Array(b); for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return false; return true; };
+function clear() { halt(); Object.assign(S, { A: null, B: null, items: [], key: null, cmp: null, sample: false, same: false, dec: {}, easy: {}, ai: [], undo: [], sel: null, cat: '' }); }
 async function load(k, file) {
-  if (!file) return; say(`${file.name} 읽는 중`); Easy.busy(k, file.name);
+  if (!file) return; const my = ++nth[k]; say(`${file.name} 읽는 중`); Easy.busy(k, file.name);
   try {
-    const buf = file.buf || await file.arrayBuffer(), doc = await Parse.file(buf, file.name, p => { say(`${file.name} 읽는 중 ${Math.round(p * 100)}%`); Easy.busy(k, file.name, p); });
-    if (!doc.blocks.length) throw new Error('파일에서 글을 찾지 못했습니다.');
-    if (S.sample) { S.A = S.B = null; S.sample = false; S.dec = {}; S.easy = {}; }
-    S[k] = { doc, buf, name: file.name }; S.ai = []; S.undo = []; S.sel = null; S.cat = ''; S.limit = 80; if (S.A && S.B) { Easy.busy('', ''); await new Promise(ok => setTimeout(ok, 40)); } analyse(); S.view = S.A && S.B ? 'blue' : 'red'; all(); saveFiles(); save();
-    const w = doc.warn.join(' '), n = S.items.length; say(`${file.name}에서 문단과 표 ${doc.blocks.length}개를 읽었습니다. ${S.A && S.B ? `달라진 곳과 고칠 곳 ${n}건을 찾았습니다.` : `고칠 곳 ${n}건을 찾았습니다. ${k === 'A' ? '수정본' : '원본'}도 올리면 두 파일을 대조합니다.`} ${w}`);
-  } catch (e) { console.error(e); const m = String(e.message || e); Easy.fail(k, file.name, /[가-힣]/.test(m) ? m : '파일이 손상되었거나 쓸 수 없는 형식입니다.'); say(`${file.name}을 열지 못했습니다. ${/[가-힣]/.test(m) ? m : '파일이 손상되었거나 지원하지 않는 형식입니다.'}`, true); }
+    const buf = file.buf || await file.arrayBuffer(), doc = await Parse.file(buf, file.name, p => { if (my !== nth[k]) return; say(`${file.name} 읽는 중 ${Math.round(p * 100)}%`); Easy.busy(k, file.name, p); });
+    if (my !== nth[k]) return; if (!doc.blocks.length) throw new Error('파일에서 글을 찾지 못했습니다.');
+    if (S.sample) { clear(); nth[k] = my; }
+    S[k] = { doc, buf, name: file.name }; S.ai = keepAI; keepAI = []; S.undo = []; S.sel = null; S.cat = ''; S.limit = 80; Easy.read(k); const both = S.A && S.B; if (both) Easy.step('text', 0); if (!await analyse()) return; S.view = both ? 'blue' : 'red'; S.same = both && twin(S.A.buf, S.B.buf); all(); if (both) { saveFiles(); save(); }
+    const w = doc.warn.join(' '), n = S.items.length; say(`${file.name}에서 문단과 표 ${doc.blocks.length}개를 읽었습니다. ${S.A && S.B ? `달라진 곳과 고칠 곳 ${n}건을 찾았습니다.` : `고칠 곳 ${n}건을 찾았습니다. ${k === 'A' ? '수정본' : '원본'}도 올리면 두 파일을 대조합니다.`} ${w}`); return true;
+  } catch (e) { if (my !== nth[k]) return; console.error(e); const m = String(e.message || e); Easy.fail(k, file.name, /[가-힣]/.test(m) ? m : '파일이 손상되었거나 쓸 수 없는 형식입니다.'); say(`${file.name}을 열지 못했습니다. ${/[가-힣]/.test(m) ? m : '파일이 손상되었거나 지원하지 않는 형식입니다.'}`, true); }
 }
 for (const k of 'AB') {
   $('file' + k).onchange = e => { load(k, e.target.files[0]); e.target.value = ''; };
@@ -206,7 +213,7 @@ async function aiRun() {
         const x = { src: 'ai', block: b.i, s, e: s + f.length, from: f, to: a.to === null || a.to === undefined ? null : String(a.to), cat: ['맞춤법', '띄어쓰기', '비문', '표현', '영문', '내용 확인'].includes(a.type) ? a.type : '표현', why, pri: -1 };
         if (!S.ai.some(y => y.block === x.block && y.s < x.e && x.s < y.e)) { S.ai.push(x); found++; }
       }
-      analyse(); if (S.view !== (v === 'mean' ? 'blue' : 'red')) { S.view = v === 'mean' ? 'blue' : 'red'; tabs(); } draw(); drawList(); save();
+      await analyse(); if (S.view !== (v === 'mean' ? 'blue' : 'red')) { S.view = v === 'mean' ? 'blue' : 'red'; tabs(); } draw(); drawList(); save();
     }
     msg(found ? `검사를 마쳤습니다. ${found}건을 목록에 넣었습니다. AI 의견도 틀릴 수 있으니 하나씩 확인하세요.` : '검사를 마쳤습니다. 더 고칠 곳을 찾지 못했습니다.');
   } catch (e) {
@@ -262,17 +269,17 @@ $('btnUndo').onclick = () => { const u = S.undo.pop(); if (!u) return; const bs 
 $('q').oninput = e => { S.q = e.target.value; drawList(); }; $('stFilter').onchange = e => { S.st = e.target.value; drawList(); };
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input,textarea,select') && !document.querySelector('dialog[open]')) { e.preventDefault(); return $('btnUndo').click(); } if (e.target.matches('input,textarea,select') || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(), L = shown(); if (k === 'j' || k === 'k') { const i = L.findIndex(x => x.k === S.sel), n = L[Math.max(0, i + (k === 'j' ? 1 : -1))]; if (n) select(n.k, 'next'); } else if ((k === 'a' || k === 'x') && S.sel) decide([S.sel], k === 'a' ? 'ok' : 'no'); });
 $('btnSet').onclick = () => { for (const k in Rules.DEFAULT) $('s_' + k).value = set[k]; $('dlgSet').showModal(); };
-$('dlgSet').onclose = () => { const n = {}; for (const k in Rules.DEFAULT) n[k] = typeof Rules.DEFAULT[k] === 'number' ? +$('s_' + k).value : $('s_' + k).value; set = n; try { localStorage.setItem('proof.set', JSON.stringify(n)); } catch { } analyse(); all(); };
+$('dlgSet').onclose = async () => { const n = {}; for (const k in Rules.DEFAULT) n[k] = typeof Rules.DEFAULT[k] === 'number' ? +$('s_' + k).value : $('s_' + k).value; set = n; try { localStorage.setItem('proof.set', JSON.stringify(n)); } catch { } say('바뀐 기준으로 다시 검사하고 있습니다.'); if (await analyse()) { all(); say('다시 검사했습니다.'); } };
 $('btnOut').onclick = () => { const d = target(); $('outMsg').textContent = ''; $('outDocx').textContent = d.type === 'docx' ? '올린 워드 파일의 서식을 그대로 두고 수정은 변경추적, 질의는 메모로 넣습니다.' : '글만 옮긴 새 워드 문서에 수정은 변경추적, 질의는 메모로 넣습니다. 원래 서식은 옮겨지지 않습니다.'; $('outHwpxBtn').hidden = d.type !== 'hwpx'; $('dlgOut').showModal(); };
 $('dlgOut').onclick = e => { const b = e.target.closest('[data-o]'); if (b) out(b.dataset.o); };
 $('btnClear').onclick = () => { $('dlgOut').close(); wipe(); };
 $('aiRun').onclick = aiRun;
 
-async function demo() { const [a, b] = Sample.get(); await Parse.sigs(a); await Parse.sigs(b); Object.assign(S, { A: { doc: a, name: a.name }, B: { doc: b, name: b.name }, sample: true, dec: {}, easy: {}, ai: [], undo: [], sel: null, cat: '', view: 'red' }); analyse(); all(); say('지어낸 예시 원고입니다. 실제 논문이 아닙니다.'); }
-function wipe() { Object.assign(S, { A: null, B: null, items: [], key: null, cmp: null, sample: false, dec: {}, easy: {}, ai: [], undo: [], sel: null, cat: '' }); clearTimeout(saveT); dbDo('readwrite', s => s.clear()); document.body.classList.remove('detail'); say(''); all(); }
+async function demo() { clear(); Easy.step('read', 0); const [a, b] = Sample.get(); await Parse.sigs(a); await Parse.sigs(b); Object.assign(S, { A: { doc: a, name: a.name }, B: { doc: b, name: b.name }, sample: true, dec: {}, easy: {}, ai: [], undo: [], sel: null, cat: '', view: 'red' }); if (!await analyse()) return; all(); say('지어낸 예시 원고입니다. 실제 논문이 아닙니다.'); }
+function wipe() { clear(); clearTimeout(saveT); dbDo('readwrite', s => s.clear()); document.body.classList.remove('detail'); say(''); all(); }
 /* 마지막에 보던 원고를 이 브라우저에서 다시 연다 */
-async function resume() { const [a, b, w] = [await dbDo('readonly', s => s.get('A')), await dbDo('readonly', s => s.get('B')), await dbDo('readonly', s => s.get('work'))]; S.easy = w?.easy || {}; const keep = S.easy; if (a) await load('A', a); if (b) await load('B', b); S.dec = w?.dec || {}; S.ai = w?.ai || []; S.easy = keep; analyse(); all(); save(); say(''); }
-Easy.init({ S, $, esc, load, demo, wipe, resume, save, give, say, all, last: async () => { const a = await dbDo('readonly', s => s.get('A')), b = await dbDo('readonly', s => s.get('B')); return a && b ? [a.name, b.name] : null; } });
+async function resume() { clear(); Easy.step('read', 0); const [a, b, w] = [await dbDo('readonly', s => s.get('A')), await dbDo('readonly', s => s.get('B')), await dbDo('readonly', s => s.get('work'))]; if (!a || !b) return all(); await load('A', a); if (!S.A) return; S.easy = w?.easy || {}; S.dec = w?.dec || {}; keepAI = w?.ai || []; await load('B', b); say(''); }
+Easy.init({ S, $, esc, load, clear, halt, demo, wipe, resume, save, give, say, all, last: async () => { const a = await dbDo('readonly', s => s.get('A')), b = await dbDo('readonly', s => s.get('B')); return a && b ? [a.name, b.name] : null; } });
 window.claude?.use?.('sample').then(s => { if (s) { sample = s; $('aiBox').hidden = false; } }).catch(() => { });
 window.claude?.use?.('downloads').then(d => { downloads = d; }).catch(() => { });
 window.__proof = { demo, resume, wipe, S, analyse, rowsOut, out, load };

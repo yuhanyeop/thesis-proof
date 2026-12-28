@@ -14,7 +14,11 @@
 ## 파일
 - js/parse.js 한글(HWP, HWPX), 워드, PDF 읽기. 자동 번호, 주석, 표, 그림 지문 포함
 - js/key.js 핵심 대조(주석, 표, 그림, 제목, 초록, 누락, 본문)
+- js/calc.js 대조 계산을 화면과 따로 돌리는 일꾼(웹 워커). 느린 컴퓨터에서도 화면이 멈추지 않게 한다
 - js/easy.js 쉬운 화면
+- about.html 사용 방법. 쉬운 화면의 '사용 방법'도 이 파일을 읽어 보여 준다. img/는 거기 쓰는 화면 사진
 - js/diff.js, js/rules.js, js/app.js 전체 글 대조와 맞춤법 화면
 - js/export.js 고칠 곳 목록, 교정 대장, 변경추적 워드, HWPX 저장
 - vendor/ JSZip, pako, cfb, pdf.js
+
+파일을 고치면 index.html과 about.html의 ?v= 숫자를 올려야 이용자 브라우저가 새 파일을 받습니다.

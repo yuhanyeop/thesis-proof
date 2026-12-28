@@ -4,6 +4,9 @@
    kind  = h 제목 | p 본문 | cap 표,그림 제목 | table | fig | ref 참고문헌 | note 표 아래 주 | fn 각주
    segs  = [{node, s, n}] : text의 s부터 n글자가 원본 XML의 어느 노드에서 왔는지. 되돌려 쓸 때 사용한다. */
 const Parse = (() => {
+  /* 긴 논문을 읽을 때 화면이 멈추지 않도록 틈틈이 브라우저에 차례를 넘긴다 */
+  let spell = 0; const turn = typeof MessageChannel === 'undefined' ? null : new MessageChannel(), queue = []; if (turn) turn.port1.onmessage = () => queue.shift()?.();
+  const rest = () => { const t = performance.now(); if (t - spell < 30) return; return new Promise(ok => { queue.push(() => { spell = performance.now(); ok(); }); turn.port2.postMessage(0); }); };
   const kids = (el, name) => [...el.children].filter(c => !name || c.localName === name);
   const first = (el, name) => { for (const c of el.children) if (c.localName === name) return c; return null; };
   const deep = (el, name) => [...el.getElementsByTagName('*')].filter(c => c.localName === name);
@@ -89,7 +92,7 @@ const Parse = (() => {
   }
 
   /* ───────── DOCX ───────── */
-  async function docx(buf, name) {
+  async function docx(buf, name, tell) {
     const zip = await JSZip.loadAsync(buf);
     const read = async p => zip.file(p) ? xml(await zip.file(p).async('string')) : null;
     const main = await read('word/document.xml');
@@ -158,7 +161,7 @@ const Parse = (() => {
     };
     async function walk(el, part) {
       for (const c of el.children) {
-        if (c.localName === 'p') { const P = await para(c); emit(P, 'p', { part }); for (const t of P.boxes) await walk(t, part); }
+        if (c.localName === 'p') { await rest(); const P = await para(c); emit(P, 'p', { part }); for (const t of P.boxes) await walk(t, part); }
         else if (c.localName === 'tbl') await table(c, part);
         else if (['sdt', 'sdtContent', 'ins', 'customXml', 'body', 'moveTo'].includes(c.localName)) await walk(c, part);
       }
@@ -206,7 +209,7 @@ const Parse = (() => {
   }
 
   /* ───────── HWPX ───────── */
-  async function hwpx(buf, name) {
+  async function hwpx(buf, name, tell) {
     const zip = await JSZip.loadAsync(buf);
     const secs = Object.keys(zip.files).filter(f => /section\d+\.xml$/i.test(f)).sort((a, b) => a.match(/(\d+)\.xml/)[1] - b.match(/(\d+)\.xml/)[1]);
     if (!secs.length) throw new Error('한글 문서의 본문을 찾지 못했습니다. 암호가 걸려 있다면 암호를 풀고 다시 올려 주세요.');
@@ -302,8 +305,9 @@ const Parse = (() => {
     }
     async function takeNotes(P, part) { for (const [nt, no, k] of P.notes) { let sub = 0; for (const q of deep(nt, 'p')) { const Q = await para(q); foot.push([Q.b, { part, fn: k + ' ' + no, num: no, page: B.page, sub: sub++ }]); } } }
     const nearest = (x, n) => { while ((x = x.parentNode) && x.localName !== n); return x; };
-    async function list(el, part, top) {
-      for (const p of kids(el, 'p')) {
+    let sec = 0; async function list(el, part, top) {
+      const L = kids(el, 'p'); let n = 0; for (const p of L) {
+        if (top) { await rest(); tell?.((sec + n++ / L.length) / secs.length); }
         const P = await para(p, top); const pn = P.info.page, now = B.page; B.page = pn;
         B.add('p', P.b, { part, style: P.info.style, math: P.info.math, head: P.info.head }); B.page = now;
         for (const o of P.objs) await object(o, part);
@@ -311,7 +315,7 @@ const Parse = (() => {
         await takeNotes(P, part);
       }
     }
-    for (let k = 0; k < secs.length; k++) {
+    for (let k = 0; k < secs.length; k++) { sec = k;
       const d = xml(await zip.file(secs[k]).async('string')); doc.parts[secs[k]] = d;
       pg.section(k === 0); await list(d.documentElement, secs[k], true);
     }
@@ -321,7 +325,7 @@ const Parse = (() => {
   }
 
   /* ───────── HWP 5.0 ───────── */
-  function hwp(buf, name) {
+  async function hwp(buf, name, tell) {
     const cf = CFB.read(new Uint8Array(buf), { type: 'array' });
     const get = p => { const i = cf.FullPaths.findIndex(f => f.replace(/^[^/]*\//, '') === p); return i < 0 ? null : new Uint8Array(cf.FileIndex[i].content); };
     const head = get('FileHeader');
@@ -438,7 +442,7 @@ const Parse = (() => {
     }
     for (let k = 0; ; k++) {
       const s = get('BodyText/Section' + k); if (!s) { if (!k) throw new Error('한글 문서의 본문을 찾지 못했습니다.'); break; }
-      pg.section(k === 0); list(records(unz(s)).kids.filter(r => r.tag === 66), true);
+      pg.section(k === 0); const L = records(unz(s)).kids.filter(r => r.tag === 66); for (let n = 0; n < L.length; n++) { list([L[n]], true); await rest(); tell?.(n / L.length); }
     }
     foot.forEach(([b, x]) => B.add('fn', b, x));
     doc.pageKnown = B.page > 1; doc.pageApprox = true;
@@ -677,26 +681,28 @@ const Parse = (() => {
     if (doc.pageKnown && b.page) out.push((doc.pageApprox ? '약 ' : '') + b.page + '쪽');
     return out.join(', ');
   }
-  const file = async (...a) => sigs(await open(...a));
+  const file = async (buf, name, on) => { const d = await open(buf, name, on && (p => on(p * .6))); return sigs(d, on && (p => on(.6 + p * .4))); };
   async function open(buf, name, onProgress) {
     const u = new Uint8Array(buf, 0, Math.min(8, buf.byteLength)), ext = name.split('.').pop().toLowerCase();
     if (u[0] === 0x50 && u[1] === 0x4B) {
-      if (ext === 'docx') return docx(buf, name);
-      if (ext === 'hwpx') return hwpx(buf, name);
-      const z = await JSZip.loadAsync(buf); return z.file('word/document.xml') ? docx(buf, name) : hwpx(buf, name);
+      if (ext === 'docx') return docx(buf, name, onProgress);
+      if (ext === 'hwpx') return hwpx(buf, name, onProgress);
+      const z = await JSZip.loadAsync(buf); return z.file('word/document.xml') ? docx(buf, name, onProgress) : hwpx(buf, name, onProgress);
     }
-    if (u[0] === 0xD0 && u[1] === 0xCF) { if (ext === 'doc') throw new Error('옛 워드 형식(.doc)입니다. 워드에서 .docx로 다시 저장해 주세요.'); return hwp(buf, name); }
+    if (u[0] === 0xD0 && u[1] === 0xCF) { if (ext === 'doc') throw new Error('옛 워드 형식(.doc)입니다. 워드에서 .docx로 다시 저장해 주세요.'); return hwp(buf, name, onProgress); }
     if (u[0] === 0x25 && u[1] === 0x50) return pdf(buf, name, onProgress);
     if (ext === 'txt' || ext === 'md') { let s = new TextDecoder('utf-8').decode(buf); if (s.includes('\uFFFD')) s = new TextDecoder('euc-kr').decode(buf); return txt(s, name); }
     throw new Error('지원하지 않는 파일입니다. HWP, HWPX, DOCX, PDF, TXT를 올려 주세요.');
   }
   const full = b => (b.head ? b.head + ' ' : '') + b.text;
   /* 그림 눈대중: 여백을 잘라 64칸으로 줄인 밝기 표. 다시 저장하거나 크기를 바꿔도 거의 같게 나온다 */
-  async function sigs(doc) {
-    const N = 64; let kept = 0;
-    for (const b of doc.blocks) {
-      const g = b.img; if (b.kind !== 'fig' || !g?.url || g.sig !== undefined) continue; g.sig = null;
-      try {
+  const seen = new Map(); // 원본과 수정본에 똑같이 든 그림은 한 번만 들여다본다
+  async function sigs(doc, on) {
+    const N = 64, todo = doc.blocks.filter(b => b.kind === 'fig' && b.img?.url && b.img.sig === undefined); let kept = 0, k = 0;
+    for (const b of todo) {
+      const g = b.img; on?.(k++ / todo.length); g.sig = null; const old = g.hash && seen.get(g.hash);
+      if (old && (old.fine || kept >= 120)) { Object.assign(g, old); if (kept++ >= 120) delete g.fine; continue; }
+      await rest(); try {
         const im = new Image(); im.src = g.url; await im.decode(); const k = Math.min(1, 1000 / Math.max(im.naturalWidth || 700, im.naturalHeight || 700)), w = Math.max(1, Math.round((im.naturalWidth || 700) * k)), h = Math.max(1, Math.round((im.naturalHeight || 400) * k));
         const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h);
         const d = x.getImageData(0, 0, w, h).data, L = (i, j) => { const p = (j * w + i) * 4; return .3 * d[p] + .59 * d[p + 1] + .11 * d[p + 2]; }; let x0 = w, x1 = 0, y0 = h, y1 = 0;
@@ -705,6 +711,7 @@ const Parse = (() => {
         for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = Math.min(N - 1, j * N / H | 0) * N + Math.min(N - 1, i * N / W | 0); S[q] += L(x0 + i, y0 + j); n[q]++; }
         for (let q = 0; q < N * N; q++) S[q] = n[q] ? S[q] / n[q] / 255 : 1; g.sig = S; g.ratio = W / H; g.box = [x0 / w, y0 / h, W / w, H / h];
         if (kept++ < 120) { const f = new Uint8Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) f[j * w + i] = L(i, j); g.fine = { w, h, d: f }; }
+        if (g.hash) { if (seen.size > 240) seen.clear(); seen.set(g.hash, { sig: g.sig, ratio: g.ratio, box: g.box, fine: g.fine }); }
       } catch { }
     }
     return doc;

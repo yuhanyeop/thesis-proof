@@ -3,7 +3,9 @@ const Diff = (() => {
   const TOK = /\s|[가-힣]+|[A-Za-z]+|\d+(?:[.,]\d+)*|[^]/gu;
   const toks = s => s.match(TOK) || [];
   const flat = s => s.replace(/\s+/g, '');
-  function grams(s) { const m = new Map(), t = flat(s); for (let i = 0; i < t.length - 1; i++) { const g = t.substr(i, 2); m.set(g, (m.get(g) || 0) + 1); } return { m, n: Math.max(0, t.length - 1) }; }
+  const memo = new Map(); // 같은 글의 글자 묶음을 되풀이해 세지 않는다
+  function grams(s) { let r = memo.get(s); if (!r) { if (memo.size > 20000) memo.clear(); memo.set(s, r = count2(s)); } return r; }
+  function count2(s) { const m = new Map(), t = flat(s); for (let i = 0; i < t.length - 1; i++) { const g = t.substr(i, 2); m.set(g, (m.get(g) || 0) + 1); } return { m, n: Math.max(0, t.length - 1) }; }
   function sim(a, b) {
     if (!a.n || !b.n) return a.n === b.n ? 1 : 0;
     if (Math.min(a.n, b.n) / Math.max(a.n, b.n) < .15) return 0;
