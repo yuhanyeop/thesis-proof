@@ -1,0 +1,8 @@
+// 파일 고르기 창을 열어 둔 사이 화면이 새로 그려져도 고른 파일이 들어가는가. '그만두기'가 단계가 바뀌어도 눌리는가
+const fs=require('fs');require('./srv.js')(async p=>{p.setDefaultTimeout(8000);const ok=(n,v)=>console.log(v?'✓':'✗',n);await p.evaluate(fs.readFileSync(__dirname+'/gen2.js','utf8'));
+const b=await p.evaluate(async()=>{const u=new Uint8Array(await G2.hwpx(G2.spec(9)));let s='';for(const c of u)s+=String.fromCharCode(c);return btoa(s)}),F=n=>({name:n,mimeType:'a/b',buffer:Buffer.from(b,'base64')}),done=()=>p.waitForSelector('.cols').then(()=>true,()=>false);
+let h=await p.$('[data-file=B]');await p.setInputFiles('[data-file=A]',F('원본.hwpx'));await p.waitForSelector('.drop.has');await h.setInputFiles(F('수정본.hwpx'));ok('원본을 읽는 사이 고른 수정본',await done());
+if(!await p.$('.cols')){await p.setInputFiles('[data-file=B]',F('수정본.hwpx'));await done()}
+h=await p.$('#reB');await p.click('[data-a=size]');await h.setInputFiles(F('다시.hwpx'));ok('다시 검사할 파일',await p.waitForFunction(()=>/다시\.hwpx/.test(document.querySelector('.top p')?.textContent||'')).then(()=>true,()=>false));
+await p.click('[data-a=home]');h=await p.$('[data-file=B]');await p.setInputFiles('[data-file=A]',F('새원본.hwpx'));await h.setInputFiles(F('새수정본.hwpx'));ok('보던 논문이 있을 때 새 파일 두 개를 잇달아',await p.waitForFunction(()=>/새수정본/.test(document.querySelector('.top p')?.textContent||'')).then(()=>true,()=>false));
+await p.evaluate(()=>{__proof.wipe();__proof.S.A={doc:{blocks:[]},name:'a'}});const kept=await p.evaluate(()=>{const E=Easy;E.step('text',0);const q=document.querySelector('[data-a=halt]');E.step('note',0);E.step('table',0);return q&&q.isConnected});ok('단계가 바뀌어도 그만두기 단추가 그대로',kept);console.log('끝까지 돌았음')});

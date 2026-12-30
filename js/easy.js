@@ -17,27 +17,30 @@ const Easy = (() => {
   const ART = (() => { const pg = (x, y, miss) => { let h = `<g transform="translate(${x} ${y})"><rect width="196" height="250" rx="10" fill="#fff"/><rect x="24" y="26" width="104" height="11" rx="3" fill="#14171f"/>`; [54, 70, 86, 102, 118].forEach((t, k) => { h += k === 3 ? miss ? `<rect x="22" y="${t - 4}" width="152" height="15" rx="4" fill="none" stroke="#ff5a4e" stroke-width="2" stroke-dasharray="5 4"/>` : `<rect x="20" y="${t - 4}" width="156" height="15" rx="3" fill="#ffe14d"/><rect x="24" y="${t}" width="148" height="7" rx="3" fill="#14171f"/>` : `<rect x="24" y="${t}" width="${k === 4 ? 90 : 148}" height="7" rx="3" fill="#c9cede"/>`; }); for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) { const on = r === 2 && c === 1; h += `<rect x="${24 + c * 50}" y="${146 + r * 20}" width="48" height="18" fill="${on ? '#ffe14d' : r ? '#f1f3f9' : '#dde2f2'}"/><rect x="${34 + c * 50}" y="${152 + r * 20}" width="${on && miss ? 14 : 28}" height="6" rx="3" fill="${on ? '#14171f' : '#b3bacf'}"/>`; } return h + '</g>'; }; return `<svg class="art" viewBox="0 0 470 300" role="img" aria-label="원본에는 있는 줄이 수정본에서 빠진 그림">${pg(6, 6)}${pg(262, 40, 1)}<path d="M206 110C232 110 230 144 256 144" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/></svg>`; })();
   const HOME = '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/>', BACK = '<path d="M15 5l-7 7 7 7"/>', HELP = '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2 1-1.2 1.8"/><path d="M12 16.8v.1"/>';
   const files2 = '.hwp,.hwpx,.docx,.pdf,.txt';
+  /* 파일 고르는 칸은 한 번만 만들어 계속 쓴다. 고르는 창을 연 사이 화면을 새로 그려도 고른 파일을 잃지 않는다 */
+  const pick = {}; for (const k of ['A', 'B', 'R']) { const i = pick[k] = document.createElement('input'); i.type = 'file'; i.accept = files2; if (k === 'R') { i.id = 'reB'; i.hidden = true; } else i.dataset.file = k; }
   /* 첫 화면 */
   function start() {
     const D = S().key ? {} : S(), n = !D.A ? 'A' : !D.B ? 'B' : '';
-    const box = (k, no, t, d) => { const f = D[k], b = job[k], m = msg[k]; return `<label class="drop ${f ? 'has' : ''} ${m ? 'bad' : ''} ${k === n && !b ? 'now' : ''}" data-drop="${k}"><input type="file" data-file="${k}" accept="${files2}"><span class="ic">${f ? svg(CHECK, 30) : no}</span><span class="w"><b>${t}</b><span class="d">${b ? `읽고 있습니다 <i data-pc>${Math.round(b.p * 100)}%</i>` : f ? e(f.name) : d}</span>${b ? `<span class="pb" role="progressbar" aria-label="읽은 정도"><i data-pw style="width:${b.p * 100}%"></i></span>` : ''}${m ? `<span class="m">${e(m)}</span>` : ''}</span><span class="pick">${f ? '바꾸기' : '파일 고르기'}</span></label>`; };
+    const box = (k, no, t, d) => { const f = D[k], b = job[k], m = msg[k]; return `<label class="drop ${f ? 'has' : ''} ${m ? 'bad' : ''} ${k === n && !b ? 'now' : ''}" data-drop="${k}"><span class="ic">${f ? svg(CHECK, 30) : no}</span><span class="w"><b>${t}</b><span class="d">${b ? `읽고 있습니다 <i data-pc>${Math.round(b.p * 100)}%</i>` : f ? e(f.name) : d}</span>${b ? `<span class="pb" role="progressbar" aria-label="읽은 정도"><i data-pw style="width:${b.p * 100}%"></i></span>` : ''}${m ? `<span class="m">${e(m)}</span>` : ''}</span><span class="pick">${f ? '바꾸기' : '파일 고르기'}</span></label>`; };
     const old = S().key && !S().sample ? [S().A.name, S().B.name] : last;
     el.innerHTML = `<div class="start"><div class="say"><h1>논문 교정실</h1><p class="big">원본과 달라진 곳을<br>찾아 드립니다</p>${ART}</div>
       <div class="put"><button class="howto" data-a="help">${svg(HELP, 34)}<span><b>사용 방법 보기</b>처음이시면 먼저 눌러 보세요</span></button>
       <h2>${n === 'B' ? '이제 수정본을 넣어 주세요' : '논문 파일 두 개를 넣어 주세요'}</h2><div class="drops">${box('A', 1, '원본', '저자가 보낸 논문')}${box('B', 2, '수정본', '편집을 마친 논문')}</div>
       <p class="note">한글, 워드, PDF 파일을 쓸 수 있습니다. 논문은 이 컴퓨터 밖으로 나가지 않습니다.</p>
       <div class="sub">${old ? `<button data-a="resume" class="pri"><b>보던 논문 이어서 보기</b><span>${e(old[1])}</span></button>` : ''}<button data-a="demo">연습용 논문으로 해 보기</button>${old ? '<button class="del" data-a="new">보던 논문 지우기</button>' : ''}</div></div></div>`;
+    for (const k of 'AB') el.querySelector(`[data-drop=${k}]`).prepend(pick[k]);
   }
   /* 검사하는 동안: 어디까지 했는지 보여 준다 */
   const STEPS = [['A', '원본 읽기', 20, '원본을 읽고'], ['B', '수정본 읽기', 20, '수정본을 읽고'], ['text', '글의 순서 맞추기', 5, '글의 순서를 맞추고'], ['note', '주석 견주기', 5, '주석을 견주고'], ['table', '표 견주기', 10, '표를 견주고'], ['fig', '그림 견주기', 15, '그림을 견주고'], ['body', '제목, 초록, 본문 견주기', 15, '제목과 본문을 견주고'], ['rule', '맞춤법 살피기', 10, '맞춤법을 살피고']];
   function where() { // [지금 하는 단계, 전체 진행률]
     const at = job.s && job.s !== 'read' ? STEPS.findIndex(x => x[0] === job.s) : S().A && !job.A || S().key ? 1 : 0; let p = 0; STEPS.forEach((x, i) => { const v = i < at ? 1 : i > at && !(x[0] === 'B' && job.B) ? 0 : i < 2 ? job[x[0]]?.p ?? (at > 1 ? 1 : 0) : job.p || 0; p += x[2] * v; }); return [at, Math.min(99, Math.round(p))];
   }
-  let drawn = '';
+  let drawn = ''; const steps = at => STEPS.map((x, i) => `<li class="${i < at ? 'ok' : i === at ? 'on' : ''}"><span>${i < at ? svg(CHECK, 20) : i === at ? '<i class="spin"></i>' : ''}</span>${x[1]}</li>`).join('');
   function progress() {
-    const [at, p] = where(), sig = 'p' + at; if (drawn === sig && el.querySelector('.wait')) { el.querySelector('[data-pc]').textContent = p + '%'; el.querySelector('[data-pw]').style.width = p + '%'; el.querySelector('.pb').setAttribute('aria-valuenow', p); return; } drawn = sig;
+    const [at, p] = where(), sig = 'p' + at; if (el.querySelector('.wait')) { if (drawn !== sig) { drawn = sig; el.querySelector('.wait h2').textContent = `${STEPS[at][3]} 있습니다`; el.querySelector('.wait ol').innerHTML = steps(at); } el.querySelector('[data-pc]').textContent = p + '%'; el.querySelector('[data-pw]').style.width = p + '%'; el.querySelector('.pb').setAttribute('aria-valuenow', p); return; } drawn = sig;
     el.innerHTML = `<div class="start"><div class="say"><h1>논문 교정실</h1><p class="big">두 논문을<br>견주고 있습니다</p>${ART}</div><div class="put wait"><h2 role="status">${STEPS[at][3]} 있습니다</h2><p class="pct" data-pc>${p}%</p><div class="pb" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="검사한 정도"><i data-pw style="width:${p}%"></i></div>
-      <ol>${STEPS.map((x, i) => `<li class="${i < at ? 'ok' : i === at ? 'on' : ''}"><span>${i < at ? svg(CHECK, 20) : i === at ? '<i class="spin"></i>' : ''}</span>${x[1]}</li>`).join('')}</ol>
+      <ol>${steps(at)}</ol>
       <p class="note">긴 논문은 시간이 조금 걸립니다. 숫자가 올라가면 잘 되고 있는 것입니다. 끝나면 결과가 저절로 나옵니다.</p><button data-a="halt">그만두기</button></div></div>`;
   }
   function busyDraw() { if (!el || document.body.classList.contains('detail')) return; if (job.s || job.A && job.B || job.A && S().B || job.B && S().A) return progress(); const k = job.A ? 'A' : 'B', q = el.querySelector(`[data-drop=${k}] [data-pc]`); if (!q || !job[k]) return start(); q.textContent = Math.round(job[k].p * 100) + '%'; q.closest('.drop').querySelector('[data-pw]').style.width = job[k].p * 100 + '%'; }
@@ -117,7 +120,7 @@ const Easy = (() => {
       ${!cur ? next ? `<button class="next" data-g="${next}">다음: ${NAME[next]} ${todo(next)}곳 보기</button>` : !rest ? '<button class="next" data-a="fin">마무리하러 가기</button>' : '' : ''}${extra}`;
     el.innerHTML = `<div class="cols"><nav aria-label="검사 항목"><h1>논문 교정실</h1>${Key.GROUPS.map(([g, n]) => { const t = todo(g), c = list(g).length; return `<button data-g="${g}" ${g === grp ? 'aria-current="true"' : ''}>${svg(ICON[g])}<b>${n}</b><span class="${t ? 'c' : 'z'}">${t ? t + '곳' : c ? '확인 끝' : '이상 없음'}</span></button>`; }).join('')}
       <div class="save"><p>고칠 곳 <b>${fix}</b>건, 남은 것 <b>${rest}</b>건</p><div class="pb" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="확인한 정도"><i style="width:${pct}%"></i></div><button class="keep" data-a="save" ${all.length ? '' : 'disabled'}>고칠 곳 목록 저장</button><button class="lnk" data-a="again">고친 수정본 다시 검사</button><button class="lnk" data-a="detail">맞춤법과 전체 글 보기</button></div></nav>
-    <div class="main"><header class="top">${bar()}<p><span>원본</span>${e(S().A.name)}<br><span>수정본</span>${e(S().B.name)}</p><div><button data-a="help">사용 방법</button><button data-a="size">글자 ${big() ? '보통으로' : '크게'}</button></div><input type="file" id="reB" accept="${files2}" hidden></header>
+    <div class="main"><header class="top">${bar()}<p><span>원본</span>${e(S().A.name)}<br><span>수정본</span>${e(S().B.name)}</p><div><button data-a="help">사용 방법</button><button data-a="size">글자 ${big() ? '보통으로' : '크게'}</button></div></header>
     ${S().sample ? '<p class="warn ex">연습용으로 지어낸 논문입니다. 마음껏 눌러 보세요.</p>' : same < .25 ? '<p class="warn">두 파일이 서로 다른 논문처럼 보입니다. 파일을 잘못 고르지 않았는지 확인해 주세요.</p>' : ''}
     <section>${section}</section></div></div>`;
   }
@@ -164,14 +167,14 @@ const Easy = (() => {
       else if (a === 'view') { try { localStorage.setItem('proof.view', one() ? 'all' : 'one'); } catch { } go({ grp: V.grp }, true); }
       else if (a === 'renum') renum(b);
       else if (a === 'size') { try { localStorage.setItem('proof.size', big() ? 0 : 1); } catch { } paint(); }
-      else if (a === 'again') { if (S().sample) return toast('연습용 논문에서는 쓸 수 없습니다. 실제 논문을 넣어 보세요.'); document.getElementById('reB').click(); }
+      else if (a === 'again') { if (S().sample) return toast('연습용 논문에서는 쓸 수 없습니다. 실제 논문을 넣어 보세요.'); pick.R.click(); }
       else if (a === 'save') saveList(); else if (a === 'detail') go({ scr: 'detail' });
       else if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); toast('복사했습니다. 한글에서 Ctrl+F를 누르고 붙여 넣으세요.'); } catch { toast(`한글에서 이 말을 찾으세요: ${b.dataset.copy}`); } }
       else if (b.dataset.re) { opened.add(it.dataset.k); paint(); }
       else if (b.dataset.v && one()) answer(it.dataset.k, b.dataset.v);
       else if (b.dataset.v) { const y = it.getBoundingClientRect().top; S().easy[it.dataset.k] = b.dataset.v; opened.delete(it.dataset.k); X.save(); const k = it.dataset.k; paint(); const n = el.querySelector(`[data-k="${k}"]`); scrollBy(0, n.getBoundingClientRect().top - Math.min(y, 90)); el.querySelector('.it:not(.done) .act button')?.focus({ preventScroll: true }); }
     };
-    el.onchange = ev => { const i = ev.target; if (i.dataset.file) files(i.dataset.file, i.files); else if (i.id === 'reB' && i.files[0]) open('B', i.files[0]); };
+    document.body.append(pick.R); for (const k in pick) pick[k].onchange = () => { const L = [...pick[k].files]; pick[k].value = ''; if (!L.length) return; k === 'R' ? open('B', L[0]) : files(k, L); };
     el.ondragover = ev => { ev.preventDefault(); el.querySelectorAll('.drop').forEach(d => d.classList.toggle('over', d === ev.target.closest('.drop'))); };
     el.ondragleave = () => el.querySelectorAll('.drop').forEach(d => d.classList.remove('over'));
     el.ondrop = ev => { ev.preventDefault(); const d = ev.target.closest('[data-drop]'); if (V.scr === 'home' && ev.dataTransfer.files.length) files(d ? d.dataset.drop : S().A && !S().key ? 'B' : 'A', ev.dataTransfer.files); };
