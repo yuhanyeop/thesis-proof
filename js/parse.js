@@ -65,6 +65,8 @@ const Parse = (() => {
     return { b: out, cells, nr: rows.length, nc: Math.max(0, ...rows.map(r => r.reduce((a, c) => a + (c.cs || 1), 0))) };
   }
 
+  const dut = (main, sub) => (main || '') + (sub ? `(${sub})` : ''); // 덧말
+
   /* 그림 파일 머리에서 실제 픽셀 크기를 읽는다 */
   function imageSize(u) {
     const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
@@ -264,7 +266,9 @@ const Parse = (() => {
             else if (x.localName === 'header') { const t = deep(x, 't').map(q => q.textContent).join('').trim(); if (t) doc.running.push(t); }
           }
         } else if (n === 'equation') { put(b, ' [수식] '); const q = first(c, 'script'); (b.eq ||= []).push(q ? q.textContent : ''); info.math = true; }
-        else if (['tbl', 'pic', 'container', 'ole', 'chart', 'rect', 'ellipse', 'polygon', 'switch'].includes(n)) objs.push(n === 'switch' ? (first(first(c, 'case') || c, 'chart') || c) : c);
+        else if (n === 'compose') put(b, c.getAttribute('composeText') || '');
+        else if (n === 'dutmal') put(b, dut(first(c, 'mainText')?.textContent, first(c, 'subText')?.textContent));
+        else if (['tbl', 'pic', 'container', 'ole', 'chart', 'rect', 'ellipse', 'polygon', 'arc', 'curve', 'switch'].includes(n)) objs.push(n === 'switch' ? (first(first(c, 'case') || c, 'chart') || c) : c);
       }
       const cont = () => { if (top) for (const y of ys.slice(1)) pg.line(y); };
       return { b, objs, notes, info, cont };
@@ -278,8 +282,8 @@ const Parse = (() => {
       else if (n === 'pic') B.add('fig', { text: '' }, { img: await pic(o) });
       else if (n === 'ole' || n === 'chart') B.add('fig', { text: '' }, { img: await ole(o) });
       else {
-        const pics = deep(o, 'pic');
-        if (pics.length) B.add('fig', { text: '' }, { img: await pic(pics[0]) });
+        const pics = []; (function walk(x) { for (const k of x.children) if (k.localName === 'pic') pics.push(k); else if (k.localName === 'container') walk(k); })(o);
+        let lead; for (const q of pics) { const f = B.add('fig', { text: '' }, { img: await pic(q), lead }); lead ??= f.i; }
         for (const d of deep(o, 'drawText')) for (const s of kids(d, 'subList')) await list(s, part, false);
       }
       if (cap && side === 'BOTTOM') await caption();
@@ -350,8 +354,9 @@ const Parse = (() => {
     const id = r => r.d.length < 4 ? '' : String.fromCharCode(r.d[3], r.d[2], r.d[1], r.d[0]);
     const B = new Builder(name, 'hwp'), doc = B.doc, pg = new Pager(B), foot = [], seq = {}; doc.running = [];
     const defs = [null], shapes = [], FMT = ['DIGIT', 'CIRCLED_DIGIT', 'ROMAN_CAPITAL', 'ROMAN_SMALL', 'LATIN_CAPITAL', 'LATIN_SMALL', '', '', 'HANGUL_SYLLABLE', 'CIRCLED_HANGUL_SYLLABLE', 'HANGUL_JAMO', 'CIRCLED_HANGUL_JAMO', 'HANGUL_PHONETIC', 'IDEOGRAPH'];
-    const bins = [], supId = []; const di = get('DocInfo');
-    if (di) for (const r of flat(records(unz(di)))) if (r.tag === 18) { const v = dv(r), t = v.getUint16(0, true) & 15; bins.push(t === 1 ? v.getUint16(2, true) : 0); }
+    const bins = [], supId = [], styles = []; const di = get('DocInfo');
+    if (di) for (const r of flat(records(unz(di)))) if (r.tag === 18) { const v = dv(r), t = v.getUint16(0, true) & 15; bins.push(t === 1 || t === 2 ? v.getUint16(2, true) : 0); } // 1 그림, 2 차트와 OLE
+      else if (r.tag === 26 && r.d.length >= 2) { const v = dv(r), n = v.getUint16(0, true); let t = ''; for (let i = 0; i < n && 4 + i * 2 <= r.d.length; i++) t += String.fromCharCode(v.getUint16(2 + i * 2, true)); styles.push(+(t.match(/개요\s*(\d)/)?.[1] || 0)); }
       else if (r.tag === 21) supId.push(r.d.length >= 50 && !!(dv(r).getUint32(46, true) & 1 << 15));
       else if (r.tag === 25 && r.d.length >= 32) { const v = dv(r), a = v.getUint32(0, true); shapes.push([a >>> 23 & 3, v.getUint16(30, true), a >>> 25 & 7]); }
       else if (r.tag === 23) {
@@ -377,7 +382,7 @@ const Parse = (() => {
       if (top && ys.length) pg.line(ys[0]);
       if (top) for (const c of ctrls) if (id(c) === 'secd' && c.d.length >= 20) outline = dv(c).getUint16(18, true) || 1;
       const sh = rec.d.length >= 10 ? shapes[dv(rec).getUint16(8, true)] : null, head = sh && (sh[0] === 1 || sh[0] === 2) ? numb.next(sh[0] === 1 ? outline : sh[1], sh[2]) : '';
-      const page = B.page; let math = false;
+      const page = B.page, style = rec.d.length >= 11 ? styles[rec.d[10]] || 0 : 0; let math = false;
       if (t) {
         const v = dv(t), sh = []; let k = 0, q = 0; if (cs) for (let p = 0; p + 8 <= cs.d.length; p += 8) sh.push([dv(cs).getUint32(p, true), supId[dv(cs).getUint32(p + 4, true)]]);
         for (let p = 0; p + 2 <= t.d.length;) {
@@ -393,20 +398,23 @@ const Parse = (() => {
               const x = ctrls[k++];
               if (x && id(x) === 'atno' && x.d.length >= 10) { const ty = dv(x).getUint32(4, true) & 15, no = dv(x).getUint16(8, true); if (ty === 1 || ty === 2) b.auto = no; else b.text += no; }
               if (x && (id(x) === 'fn  ' || id(x) === 'en  ')) { const k = id(x) === 'fn  ' ? '각주' : '미주', a = flat(x).find(q => q.tag === 71 && id(q) === 'atno'), no = a && a.d.length >= 10 ? dv(a).getUint16(8, true) : (seq[k] || 0) + 1; seq[k] = no; x.no = no; b.marks.push({ at: b.text.length, num: no, type: k }); let sub = 0; for (const y of groups(x)) for (const q of y.ps) foot.push([para(q).b, { page: B.page, num: no, sub: sub++, fn: k + ' ' + no }]); }
+              const str = (v, at) => { let s = ''; if (at + 2 > v.byteLength) return s; for (let i = 0, n = v.getUint16(at, true); i < n && at + 4 + i * 2 <= v.byteLength; i++) s += String.fromCharCode(v.getUint16(at + 2 + i * 2, true)); return s; };
+              if (x && id(x) === 'tcps') { const s = str(dv(x), 4), m = x.d[6 + s.length * 2]; b.text += m ? s.slice(1) : s.replace(/^\u3000/, ''); } // 글자 겹침. 테두리 모양이 있으면 첫 글자가 그 모양이다
+              if (x && id(x) === 'tdut') { const s = str(dv(x), 4); b.text += dut(s, str(dv(x), 6 + s.length * 2)); }
               if (x && id(x) === 'eqed') { b.text += ' [수식] '; math = true; const e = flat(x).find(q => q.tag === 88), n = e && e.d.length > 6 ? dv(e).getUint16(4, true) : 0; let s = ''; for (let i = 0; i < n && 6 + i * 2 + 2 <= e.d.length; i++) s += String.fromCharCode(dv(e).getUint16(6 + i * 2, true)); (b.eq ||= []).push(s); }
             }
             p += 16;
           }
         }
       }
-      return { b, ctrls, page, math, head, cont() { if (top) for (const y of ys.slice(1)) pg.line(y); } };
+      return { b, ctrls, page, math, head, style, cont() { if (top) for (const y of ys.slice(1)) pg.line(y); } };
     }
     const groups = r => { const out = []; for (const k of r.kids) { if (k.tag === 72) out.push({ h: k, ps: [] }); else if (k.tag === 66 && out.length) out[out.length - 1].ps.push(k); else if (k.tag !== 66) out.push({ rec: k, ps: [] }); } return out; };
     function object(c) {
       const type = id(c), g = groups(c);
       const cut = g.findIndex(x => x.rec && (x.rec.tag === 77 || x.rec.tag === 76));
       const caps = cut > 0 ? g.slice(0, cut).filter(x => x.h) : [], side = caps[0] && caps[0].h.d.length >= 12 ? dv(caps[0].h).getUint32(8, true) & 3 : 3;
-      const caption = () => { for (const x of caps) for (const p of x.ps) B.add('p', para(p).b, { capStyle: true, inObj: true }); };
+      const caption = () => { for (const x of caps) for (const p of x.ps) { const P = para(p); B.add('p', P.b, { capStyle: true, inObj: true, head: P.head }); } };
       if (caps.length && side !== 3) caption();
       if (type === 'tbl ') {
         const cells = g.slice(cut + 1).filter(x => x.h && x.h.d.length >= 16), rows = [], inner = [], had = foot.length; let figs = 0;
@@ -419,10 +427,10 @@ const Parse = (() => {
         if (figs && rows.length <= 4) { foot.length = had; for (const x of cells) list(x.ps, false); }
         else { const T = tableBuf(rows); if (T.b.text.trim() || !inner.length) B.add('table', T.b, { cells: T.cells, nr: T.nr, nc: T.nc }); for (const x of inner) object(x); }
       } else if (type === 'gso ') {
-        const all = flat(c), p = all.find(k => k.tag === 85), v = dv(c);
+        const pics = [], v = dv(c); let ole = null; (function walk(r) { for (const k of r.kids) if (k.tag === 85) pics.push(k); else if (k.tag === 84) ole ||= k; else if (k.tag === 76) walk(k); })(c);
         const w = c.d.length >= 24 ? v.getUint32(16, true) / 7200 : null, h = c.d.length >= 24 ? v.getUint32(20, true) / 7200 : null;
-        if (p) B.add('fig', { text: '' }, { img: pic(p, w, h) });
-        else if (all.some(k => k.tag === 84)) B.add('fig', { text: '' }, { img: { ...pic(all.find(k => k.tag === 84), w, h, 12), url: null, name: '차트' } });
+        if (pics.length) { let lead; for (const p of pics) { const f = B.add('fig', { text: '' }, { img: pics.length > 1 ? pic(p) : pic(p, w, h), lead }); lead ??= f.i; } } // 묶은 그림은 한 장씩 모두 본다
+        else if (ole) B.add('fig', { text: '' }, { img: { ...pic(ole, w, h, 12), url: null, name: '차트' } });
         const boxes = r => { for (const k of r.kids) if (k.tag === 76) { for (const x of groups(k)) if (x.h) list(x.ps, false); boxes(k); } };
         boxes(c);
       }
@@ -431,7 +439,7 @@ const Parse = (() => {
     function list(ps, top) {
       for (const p of ps) {
         const P = para(p, top), now = B.page; B.page = P.page;
-        B.add('p', P.b, { math: P.math, head: P.head }); B.page = now;
+        B.add('p', P.b, { style: P.style, math: P.math, head: P.head }); B.page = now;
         for (const c of P.ctrls) {
           const t = id(c);
           if (t === 'tbl ' || t === 'gso ') object(c);
